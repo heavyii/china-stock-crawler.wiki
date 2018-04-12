@@ -119,3 +119,74 @@ var hq_str_sh601998_i="A,zxyh,0.8700,0.8833,0.7000,6.2900,2515.7172,4893479.6573
 17: 主营业务收入/亿元 营收
 18: 净利润/亿元
 ```
+# websocket接口
+
+```
+    const WebSocketClient = require('websocket').client;
+    // 订阅新浪股票行情
+    async function stockMarket() {
+
+        async function getStockList() {
+            let labels = await agent.knex('op_stock').select('label').limit(10);
+            let labelArray = labels.map(v => {
+                return v.label
+            });
+            let labellist = labelArray.join(',').toLowerCase();
+            return labellist;
+        }
+        async function sendStockMarket(data) {
+            const key = 'stock:market';
+            let rst = await agent.redis.hset(key, data);
+            console.log('redis ret', rst, data);
+        }
+
+        const stocklist = await getStockList();
+
+        // 'wss://teatapi.visioners.cn/wskt?list=sh000001,sz399001,sz399006'
+        const wssurl = 'wss://teatapi.visioners.cn/wskt?list=' + stocklist;
+        var client = new WebSocketClient();
+        client.on('connectFailed', function (error) {
+            console.log('Connect Error: ' + error.toString());
+        });
+
+        client.on('connect', function (connection) {
+            console.log('WebSocket Client Connected');
+            connection.on('error', function (error) {
+                console.log("Connection Error: " + error.toString());
+            });
+            connection.on('close', function () {
+                console.log('echo-protocol Connection Closed');
+                connetToSina();
+            });
+            connection.on('message', async function (message) {
+                if (message.type === 'utf8') {
+                    let data = message.utf8Data
+                    data = data.split('\n');
+                    let array = [];
+                    data.forEach(v => {
+                        let [label, code] = v.split('=')
+                        array.push(label);
+                        array.push(code);
+                    })
+                    await sendStockMarket(array);
+                }
+            });
+
+            function sendHeart() {
+                if (connection.connected) {
+                    connection.sendUTF('');
+                    setTimeout(sendHeart, 1000);
+                }
+            }
+            sendHeart();
+        });
+
+        function connetToSina() {
+            // 
+            client.connect(wssurl);
+            console.log('############################ start websocket', wssurl);
+        }
+        connetToSina();
+    }
+```
+
